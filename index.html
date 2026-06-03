@@ -1,174 +1,166 @@
-          if (trail.current) {
-            trail.current.rotation.y = Math.sin(t * 0.22) * 0.025;
-            trail.current.position.x = -0.045 * TRAIL_AMOUNT;
-            trail.current.position.z = -0.22 * TRAIL_AMOUNT;
-          }
-        });
-
-        const uniforms = useMemo(
-          () => ({
-            uTime: { value: 0 },
-            uPointSize: { value: settings.particleSize },
-            uNoiseAmp: { value: settings.noiseAmplitude },
-            uMouseInfluence: { value: settings.mouseInfluence },
-            uMouse: { value: new THREE.Vector2() },
-            uGlow: { value: settings.glowIntensity },
-            uColor: { value: color }
-          }),
-          []
-        );
-
-        if (!geometry) return null;
-
-        return (
-          <group position={[0, 0.42, 0]}>
-            <points geometry={geometry}>
-              <shaderMaterial
-                ref={material}
-                uniforms={uniforms}
-                vertexShader={vertexShader}
-                fragmentShader={fragmentShader}
-                transparent
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-              />
-            </points>
-            <points ref={trail} geometry={geometry} scale={[1.006, 1.006, 1.006]}>
-              <shaderMaterial
-                uniforms={{
-                  ...uniforms,
-                  uPointSize: { value: settings.particleSize * 1.85 },
-                  uGlow: { value: settings.glowIntensity * TRAIL_AMOUNT * 0.34 },
-                  uColor: { value: color }
-                }}
-                vertexShader={vertexShader}
-                fragmentShader={fragmentShader}
-                transparent
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-                opacity={TRAIL_AMOUNT}
-              />
-            </points>
-            <points geometry={geometry} scale={[1.012, 1.012, 1.012]} position={[0.025, 0, -0.14]}>
-              <shaderMaterial
-                uniforms={{
-                  ...uniforms,
-                  uPointSize: { value: settings.particleSize * (2.1 + BLOOM_STRENGTH * 0.45) },
-                  uGlow: { value: settings.glowIntensity * (0.05 + BLOOM_STRENGTH * 0.055) },
-                  uColor: { value: color }
-                }}
-                vertexShader={vertexShader}
-                fragmentShader={fragmentShader}
-                transparent
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-              />
-            </points>
-          </group>
-        );
+        sizes[i] = 0.55 + Math.random() * 0.95 + picked.lum * 0.65
       }
 
-      function Scene({ image, settings, setParticleTotal }) {
-        return (
-          <>
-            <color attach="background" args={[settings.backgroundColor]} />
-            <fog attach="fog" args={[settings.backgroundColor, 6.2, 10]} />
-            <CameraRig settings={settings} />
-            <Suspense fallback={null}>
-              <ParticleCloud
-                image={image}
-                settings={settings}
-                setParticleTotal={setParticleTotal}
-              />
-            </Suspense>
-          </>
-        );
-      }
+      resolve({ positions, brightness, phase, sizes })
+    }
+    img.onerror = reject
+    img.src = src
+  })
+}
 
-      function Slider({ label, value, min, max, step, onChange, suffix = "" }) {
-        return (
-          <label className="control">
-            <span className="row">
-              <span>{label}</span>
-              <span className="value">{value}{suffix}</span>
-            </span>
-            <input
-              type="range"
-              min={min}
-              max={max}
-              step={step}
-              value={value}
-              onChange={(event) => onChange(Number(event.target.value))}
-            />
-          </label>
-        );
-      }
+function useParticleGeometry(settings: Settings) {
+  const [data, setData] = React.useState<ParticleData | null>(null)
 
-      function Controls({ settings, setSettings, particleTotal }) {
-        const set = (key, value) => setSettings((current) => ({ ...current, [key]: value }));
+  React.useEffect(() => {
+    let cancelled = false
+    makeImageParticles(CHIHUAHUA_IMAGE, settings).then((next) => {
+      if (!cancelled) setData(next)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [settings.particleCount, settings.threshold, settings.depthStrength])
 
-        return (
-          <aside className="hud" aria-label="Controles del holograma">
-            <div className="title">
-              <div>
-                <h1>Holograma de partículas Chihuahua</h1>
-                <p className="status">Nube de puntos GPU desde la luminancia de la imagen</p>
-              </div>
-              <span className="pill">{particleTotal.toLocaleString()} puntos</span>
-            </div>
+  return React.useMemo(() => {
+    if (!data) return null
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute("position", new THREE.BufferAttribute(data.positions, 3))
+    geometry.setAttribute("aBrightness", new THREE.BufferAttribute(data.brightness, 1))
+    geometry.setAttribute("aPhase", new THREE.BufferAttribute(data.phase, 1))
+    geometry.setAttribute("aSize", new THREE.BufferAttribute(data.sizes, 1))
+    geometry.computeBoundingSphere()
+    return geometry
+  }, [data])
+}
 
-            <div className="control-grid">
-              <Slider label="Cantidad de partículas" value={settings.particleCount} min={9000} max={85000} step={1000} onChange={(v) => set("particleCount", v)} />
-              <Slider label="Tamaño de partícula" value={settings.particleSize} min={0.8} max={1.2} step={0.01} onChange={(v) => set("particleSize", v)} />
-              <Slider label="Intensidad de brillo" value={settings.glowIntensity} min={0.5} max={2.6} step={0.01} onChange={(v) => set("glowIntensity", v)} />
-              <Slider label="Velocidad de animación" value={settings.animationSpeed} min={0} max={2} step={0.01} onChange={(v) => set("animationSpeed", v)} />
-              <Slider label="Amplitud de ruido" value={settings.noiseAmplitude} min={0} max={1.5} step={0.01} onChange={(v) => set("noiseAmplitude", v)} />
-              <Slider label="Influencia del ratón" value={settings.mouseInfluence} min={0} max={1.2} step={0.01} onChange={(v) => set("mouseInfluence", v)} />
-              <Slider label="Profundidad" value={settings.depthStrength} min={0} max={3} step={0.01} onChange={(v) => set("depthStrength", v)} />
-              <Slider label="Umbral de brillo" value={settings.threshold} min={0.02} max={0.55} step={0.01} onChange={(v) => set("threshold", v)} />
-            </div>
+function CameraRig() {
+  const { camera, gl } = useThree()
+  const controls = React.useRef<any>(null)
 
-            <label className="toggle">
-              <span>Color de partícula</span>
-              <input type="color" value={settings.particleColor} onChange={(event) => set("particleColor", event.target.value)} />
-            </label>
-          </aside>
-        );
-      }
+  useFrame(() => {
+    camera.lookAt(0, 0, 0)
+    controls.current?.update()
+  })
 
-      function App() {
-        const [settings, setSettings] = useState(defaults);
-        const [particleTotal, setParticleTotal] = useState(0);
+  return (
+    <orbitControls
+      ref={controls}
+      args={[camera, gl.domElement]}
+      enableDamping
+      enablePan={false}
+      autoRotate
+      autoRotateSpeed={0.28}
+      dampingFactor={0.08}
+      minDistance={4.2}
+      maxDistance={9}
+    />
+  )
+}
 
-        return (
-          <main className="app">
-            <div className="canvas-wrap">
-              <Canvas
-                dpr={[1, 1.65]}
-                camera={{ position: [0, 0, 6.05], fov: 46 }}
-                gl={{
-                  antialias: false,
-                  powerPreference: "high-performance",
-                  alpha: false
-                }}
-              >
-                <Scene image={defaults.image} settings={settings} setParticleTotal={setParticleTotal} />
-              </Canvas>
-            </div>
-            <Controls
-              settings={settings}
-              setSettings={setSettings}
-              particleTotal={particleTotal}
-            />
-          </main>
-        );
-      }
+function ParticleCloud({ settings }: { settings: Settings }) {
+  const material = React.useRef<any>(null)
+  const trail = React.useRef<any>(null)
+  const geometry = useParticleGeometry(settings)
+  const color = React.useMemo(() => new THREE.Color(settings.particleColor), [settings.particleColor])
+  const mouse = React.useRef(new THREE.Vector2())
 
-      if (!window.WebGLRenderingContext) {
-        document.body.classList.add("no-webgl");
-      } else {
-        createRoot(document.getElementById("root")).render(<App />);
-      }
-    </script>
-  </body>
-</html>
+  const uniforms = React.useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uPointSize: { value: settings.particleSize },
+      uNoiseAmp: { value: settings.noiseAmplitude },
+      uMouseInfluence: { value: settings.mouseInfluence },
+      uMouse: { value: new THREE.Vector2() },
+      uGlow: { value: settings.glowIntensity },
+      uColor: { value: color },
+    }),
+    []
+  )
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime * settings.animationSpeed
+    mouse.current.set(state.pointer.x, state.pointer.y)
+    if (material.current) {
+      material.current.uniforms.uTime.value = t
+      material.current.uniforms.uPointSize.value = settings.particleSize
+      material.current.uniforms.uNoiseAmp.value = settings.noiseAmplitude
+      material.current.uniforms.uMouseInfluence.value = settings.mouseInfluence
+      material.current.uniforms.uMouse.value.copy(mouse.current)
+      material.current.uniforms.uGlow.value = settings.glowIntensity
+      material.current.uniforms.uColor.value.copy(color)
+    }
+    if (trail.current) {
+      trail.current.rotation.y = Math.sin(t * 0.22) * 0.025
+      trail.current.position.x = -0.045 * TRAIL_AMOUNT
+      trail.current.position.z = -0.22 * TRAIL_AMOUNT
+    }
+  })
+
+  if (!geometry) return null
+
+  return (
+    <group position={[0, 0.42, 0]}>
+      <points geometry={geometry}>
+        <shaderMaterial ref={material} uniforms={uniforms} vertexShader={vertexShader} fragmentShader={fragmentShader} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+      </points>
+      <points ref={trail} geometry={geometry} scale={[1.006, 1.006, 1.006]}>
+        <shaderMaterial uniforms={{ ...uniforms, uPointSize: { value: settings.particleSize * 1.85 }, uGlow: { value: settings.glowIntensity * TRAIL_AMOUNT * 0.34 }, uColor: { value: color } }} vertexShader={vertexShader} fragmentShader={fragmentShader} transparent depthWrite={false} blending={THREE.AdditiveBlending} opacity={TRAIL_AMOUNT} />
+      </points>
+      <points geometry={geometry} scale={[1.012, 1.012, 1.012]} position={[0.025, 0, -0.14]}>
+        <shaderMaterial uniforms={{ ...uniforms, uPointSize: { value: settings.particleSize * (2.1 + BLOOM_STRENGTH * 0.45) }, uGlow: { value: settings.glowIntensity * (0.05 + BLOOM_STRENGTH * 0.055) }, uColor: { value: color } }} vertexShader={vertexShader} fragmentShader={fragmentShader} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+      </points>
+    </group>
+  )
+}
+
+export default function ChihuahuaParticleHologram(props) {
+  const settings: Settings = {
+    particleCount: props.particleCount,
+    particleSize: props.particleSize,
+    glowIntensity: props.glowIntensity,
+    animationSpeed: props.animationSpeed,
+    noiseAmplitude: props.noiseAmplitude,
+    mouseInfluence: props.mouseInfluence,
+    depthStrength: props.depthStrength,
+    threshold: props.threshold,
+    particleColor: props.particleColor,
+    backgroundColor: "#020403",
+  }
+
+  return (
+    <div style={{ width: "100%", aspectRatio: "16 / 9", height: "auto", overflow: "hidden", background: settings.backgroundColor }}>
+      <Canvas dpr={[1, 1.65]} camera={{ position: [0, 0, 6.05], fov: 46 }} gl={{ antialias: false, powerPreference: "high-performance", alpha: false }}>
+        <color attach="background" args={[settings.backgroundColor]} />
+        <fog attach="fog" args={[settings.backgroundColor, 6.2, 10]} />
+        <CameraRig />
+        <React.Suspense fallback={null}>
+          <ParticleCloud settings={settings} />
+        </React.Suspense>
+      </Canvas>
+    </div>
+  )
+}
+
+ChihuahuaParticleHologram.defaultProps = {
+  particleCount: 46000,
+  particleSize: 1,
+  glowIntensity: 1.18,
+  animationSpeed: 0.62,
+  noiseAmplitude: 0.55,
+  mouseInfluence: 0.44,
+  depthStrength: 1.65,
+  threshold: 0.15,
+  particleColor: "#f7fffb",
+}
+
+addPropertyControls(ChihuahuaParticleHologram, {
+  particleCount: { type: ControlType.Number, title: "Partículas", min: 9000, max: 85000, step: 1000, displayStepper: true },
+  particleSize: { type: ControlType.Number, title: "Tamaño", min: 0.8, max: 1.2, step: 0.01, displayStepper: true },
+  glowIntensity: { type: ControlType.Number, title: "Brillo", min: 0.5, max: 2.6, step: 0.01, displayStepper: true },
+  animationSpeed: { type: ControlType.Number, title: "Animación", min: 0, max: 2, step: 0.01, displayStepper: true },
+  noiseAmplitude: { type: ControlType.Number, title: "Ruido", min: 0, max: 1.5, step: 0.01, displayStepper: true },
+  mouseInfluence: { type: ControlType.Number, title: "Ratón", min: 0, max: 1.2, step: 0.01, displayStepper: true },
+  depthStrength: { type: ControlType.Number, title: "Profundidad", min: 0, max: 3, step: 0.01, displayStepper: true },
+  threshold: { type: ControlType.Number, title: "Umbral", min: 0.02, max: 0.55, step: 0.01, displayStepper: true },
+  particleColor: { type: ControlType.Color, title: "Color" },
+})
